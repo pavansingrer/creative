@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clip review</title>
+<meta name="claude:search" content="A demo clip-review tool. A reviewer plays an audio clip, confirms or corrects its label, and copies the saved review records as JSON or CSV. Plain single-column layout with large buttons.">
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#17261f;--mute:#53665c;--line:#c5d1ca;--go:#1d6b4f;--on:#fff;--fix:#8a4b08;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a15;--card:#19261f;--ink:#e6efea;--mute:#9db1a6;--line:#35483d;--go:#7fd3ae;--on:#08150f;--fix:#f0b36a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a15;--card:#19261f;--ink:#e6efea;--mute:#9db1a6;--line:#35483d;--go:#7fd3ae;--on:#08150f;--fix:#f0b36a;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1.6rem;margin:.5rem 0}h2{font-size:1.1rem;margin:1.5rem 0 .5rem}
+label{display:block;margin-top:.75rem;color:var(--mute)}
+select,input,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.6rem;width:100%}
+audio{width:100%;margin-top:.5rem}
+.ref{font-size:1.3rem;font-weight:700;margin:.75rem 0}
+.row{display:flex;gap:.5rem;margin-top:.75rem}
+button{cursor:pointer;font-weight:600}
+#confirm{background:var(--go);color:var(--on);border-color:var(--go)}
+#correct{color:var(--fix);border-color:var(--fix)}
+button:disabled{opacity:.4;cursor:default}
+ul{padding:0;list-style:none}li{border-bottom:1px solid var(--line);padding:.5rem 0}
+textarea{height:9rem;font:13px/1.4 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+<h1>Clip review</h1>
+<label for="reviewer">Reviewer</label>
+<select id="reviewer"><option>R01</option><option>R02</option><option>R03</option></select>
+<label for="clip">Clip</label>
+<select id="clip"></select>
+<label for="file">Play an audio clip from your device (not saved)</label>
+<input id="file" type="file" accept="audio/*">
+<audio id="player" controls></audio>
+<p class="ref" id="ref"></p>
+<div class="row"><button id="confirm">Confirm label</button><button id="correct">Correct label</button></div>
+<div id="fixbox" hidden>
+<label for="newlabel">Correct label is</label>
+<select id="newlabel"></select>
+<div class="row"><button id="save">Save correction</button></div>
+</div>
+<p id="status" role="status"></p>
+<h2>Saved reviews</h2>
+<ul id="list"></ul>
+<div class="row"><button id="json">Copy JSON</button><button id="csv">Copy CSV</button></div>
+<textarea id="out" readonly aria-label="Exported records" hidden></textarea>
+</main>
+<script>
+// Placeholders: replace with the clip list, labels and fields agreed with the Research team.
+const LABELS=["label_a","label_b","label_c","unclear"];
+const CLIPS=[{id:"CLIP-0001",ref:"label_a"},{id:"CLIP-0002",ref:"label_b"},{id:"CLIP-0003",ref:null}];
+// Only these fields are ever saved. No file names, GPS, place names or free text.
+const FIELDS=["clip_id","reference_label","decision","final_label","reviewer_id","reviewed_at","label_source"];
+const $=id=>document.getElementById(id);
+let records=[],url;
+try{const s=JSON.parse(localStorage.getItem("reviews"));if(Array.isArray(s))records=s}catch(e){}
+const add=(sel,v,t)=>sel.add(new Option(t||v,v));
+CLIPS.forEach(c=>add($("clip"),c.id));
+LABELS.forEach(l=>add($("newlabel"),l));
+const current=()=>CLIPS.find(c=>c.id===$("clip").value);
+function showClip(){
+  const c=current();
+  $("ref").textContent="Reference label: "+(c.ref||"Not available");
+  $("confirm").disabled=!c.ref;
+  $("correct").textContent=c.ref?"Correct label":"Add label";
+  $("fixbox").hidden=true;
+  $("status").textContent="";
+  $("file").value="";
+  if(url)URL.revokeObjectURL(url);
+  url=null;$("player").removeAttribute("src");$("player").load();
+}
+function save(decision,label){
+  const c=current();
+  records.push({clip_id:c.id,reference_label:c.ref,decision,final_label:label,reviewer_id:$("reviewer").value,reviewed_at:new Date().toISOString(),label_source:c.ref?"reference":"reviewer"});
+  let kept=true;
+  try{localStorage.setItem("reviews",JSON.stringify(records))}catch(e){kept=false}
+  $("status").textContent=kept?"Saved "+c.id+".":"Saved for now only. Copy your records before closing.";
+  $("fixbox").hidden=true;$("out").hidden=true;
+  render();
+}
+function render(){
+  $("list").replaceChildren(...(records.length?records.slice().reverse().map(r=>{
+    const li=document.createElement("li");
+    li.textContent=r.clip_id+": "+r.decision+" as "+r.final_label+" by "+r.reviewer_id;
+    return li}):[Object.assign(document.createElement("li"),{textContent:"No reviews yet. Confirm or correct a label above."})]));
+}
+function show(text){
+  const o=$("out");o.hidden=false;o.value=text;o.select();
+  const manual=()=>$("status").textContent="Text is selected below. Copy it manually.";
+  if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>$("status").textContent="Copied.",manual);else manual();
+}
+$("clip").onchange=showClip;
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);$("player").src=url};
+$("confirm").onclick=()=>save("confirmed",current().ref);
+$("correct").onclick=()=>$("fixbox").hidden=false;
+$("save").onclick=()=>{const l=$("newlabel").value,c=current();
+  if(l===c.ref){$("status").textContent="That is the reference label. Use Confirm label instead.";return}
+  save(c.ref?"corrected":"labelled",l)};
+$("json").onclick=()=>show(JSON.stringify(records,null,2));
+$("csv").onclick=()=>show([FIELDS.join(","),...records.map(r=>FIELDS.map(f=>r[f]??"").join(","))].join("\n"));
+showClip();render();
+</script>
+</body>
+</html>
